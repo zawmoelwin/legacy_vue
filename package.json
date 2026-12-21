@@ -1,0 +1,46 @@
+{
+  "name": "vue-legacy-bridge",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "description": "Mount server-rendered pages during an incremental Vue migration",
+  "exports": {
+    "./vue2": {
+      "types": "./types/vue2.d.ts",
+      "import": "./dist/vue2.js"
+    },
+    "./vue3": {
+      "types": "./types/vue3.d.ts",
+      "import": "./dist/vue3.js"
+    }
+  },
+  "files": ["dist", "src", "types"],
+  "scripts": {
+    "build": "npm run typecheck && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "prepack": "npm run build",
+    "pretest": "npm run build",
+    "test": "node --test test/bridge.test.js"
+  },
+  "dependencies": {
+    "dompurify": "^3.4.11",
+    "postcss": "^8.5.15",
+    "postcss-selector-parser": "^7.1.1",
+    "postcss-value-parser": "^4.2.0"
+  },
+  "peerDependencies": {
+    "vue": "^2.6.0 || ^3.4.0",
+    "vue-router": "^3.6.0 || ^4.0.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.2.4",
+    "playwright": "1.49.1",
+    "typescript": "^5.9.3",
+    "vite": "^5.4.21",
+    "vue": "^3.4.0",
+    "vue-router": "^4.0.0",
+    "vue-tsc": "^3.3.14",
+    "vue2": "npm:vue@2.6.14",
+    "vue-router3": "npm:vue-router@3.6.5"
+  }
+}

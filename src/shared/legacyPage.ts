@@ -89,7 +89,12 @@ function serverPrefix(base: string) {
 
 function scrollToFragment(fragment: string) {
   if (!fragment) return window.scrollTo(0, 0);
-  const id = decodeURIComponent(fragment);
+  let id = fragment;
+  try {
+    id = decodeURIComponent(fragment);
+  } catch {
+    // A literal percent sign is valid in an element ID.
+  }
   const target = document.getElementById(id) ?? document.getElementsByName(id)[0];
   if (target) target.scrollIntoView();
   else if (id.toLowerCase() === 'top') window.scrollTo(0, 0);

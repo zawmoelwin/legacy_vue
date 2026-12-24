@@ -96,7 +96,7 @@ function resolveUrls(root: ParentNode, base: URL) {
     if (data) element.setAttribute('data', resolve(data));
     const srcset = element.getAttribute('srcset');
     if (srcset) {
-      element.setAttribute('srcset', srcset.replace(/([^\s,]\S*[^\s,])(\s+[^\s,]+)?\s*(?:,|$)/g,
+      element.setAttribute('srcset', srcset.replace(/([^\s,](?:\S*[^\s,])?)(?:\s+[^\s,]+)?\s*(?:,|$)/g,
         (candidate, url: string) => candidate.replace(url, () => resolve(url))));
     }
     const style = element.getAttribute('style');

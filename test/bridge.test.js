@@ -33,9 +33,10 @@ async function checkLinks(t, fixture, prefix) {
     posts.push(new URL(request.url()).pathname);
     return route.fulfill({ contentType: 'text/html', body: `<section class="content">
       <input><a href="#far">Fragment</a><a href="#">Bare</a>
+      <a href="#100%">Percent</a>
       <a href="${prefix}/legacy/second">Second</a><a href="${prefix}/?tab=1">Home</a>
       <a href="${prefix}?tab=2">Base query</a><a target="_blank" href="/other">New tab</a>
-      <div style="height: 5000px"></div><p id="far">Far</p></section>` });
+      <div style="height: 5000px"></div><p id="far">Far</p><p id="100%">End</p></section>` });
   });
   const settle = () => page.waitForFunction(() => document.querySelector('[aria-busy="false"] input'));
   const click = (name) => page.getByRole('link', { name, exact: true }).click();
@@ -50,6 +51,10 @@ async function checkLinks(t, fixture, prefix) {
   await page.waitForFunction(() => window.scrollY > 0);
   await click('Bare');
   await page.waitForFunction(() => window.scrollY === 0);
+  if (fixture.includes('?hash')) {
+    await click('Percent');
+    await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 2000 });
+  }
   await page.waitForTimeout(100);
   assert.equal(await page.locator('input').inputValue(), 'typed');
   assert.equal(posts.length, 1);
@@ -93,7 +98,10 @@ async function checkAssets(t, fixture) {
       <noscript><style>.text { display: none }</style></noscript>
     </head><body class="skin"><p class="text">Content</p>
       <a href="edit?id=1">Relative</a><a href="/root">Root</a><a href="#part">Part</a>
-      <img src="x.png" srcset="a.png 1x,b.png 2x" style="background: url(bg.png)">
+      <picture>
+        <source srcset="a 1x,b 2x">
+        <img src="x.png" srcset="a.png 1x,b.png 2x" style="background: url(bg.png)">
+      </picture>
       <form action="save"></form>
       <script src="gone.js"></script>
       <div id="write-here"><script>
@@ -124,6 +132,7 @@ async function checkAssets(t, fixture) {
       (links) => links.map((link) => link.getAttribute('href'))), [`${origin}/files/edit?id=1`, '/root', '#part']);
     assert.equal(await attribute('img', 'src'), `${origin}/files/x.png`);
     assert.equal(await attribute('img', 'srcset'), `${origin}/files/a.png 1x,${origin}/files/b.png 2x`);
+    assert.equal(await attribute('source', 'srcset'), `${origin}/files/a 1x,${origin}/files/b 2x`);
     assert.match(await attribute('img', 'style'), /\/files\/bg\.png/);
     assert.equal(await attribute('form', 'action'), `${origin}/files/save`);
   };

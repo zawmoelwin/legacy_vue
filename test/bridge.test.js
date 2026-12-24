@@ -33,10 +33,10 @@ async function checkLinks(t, fixture, prefix) {
     posts.push(new URL(request.url()).pathname);
     return route.fulfill({ contentType: 'text/html', body: `<section class="content">
       <input><a href="#far">Fragment</a><a href="#">Bare</a>
-      <a href="#100%">Percent</a>
+      <a href="#100%">Percent</a><a href="#a%20b">Encoded ID</a>
       <a href="${prefix}/legacy/second">Second</a><a href="${prefix}/?tab=1">Home</a>
       <a href="${prefix}?tab=2">Base query</a><a target="_blank" href="/other">New tab</a>
-      <div style="height: 5000px"></div><p id="far">Far</p><p id="100%">End</p></section>` });
+      <div style="height: 5000px"></div><p id="far">Far</p><p id="100%">End</p><p id="a%20b">Encoded</p></section>` });
   });
   const settle = () => page.waitForFunction(() => document.querySelector('[aria-busy="false"] input'));
   const click = (name) => page.getByRole('link', { name, exact: true }).click();
@@ -52,8 +52,11 @@ async function checkLinks(t, fixture, prefix) {
   await click('Bare');
   await page.waitForFunction(() => window.scrollY === 0);
   if (fixture.includes('?hash')) {
-    await click('Percent');
-    await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 2000 });
+    for (const name of ['Percent', 'Encoded ID']) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await click(name);
+      await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 2000 });
+    }
   }
   await page.waitForTimeout(100);
   assert.equal(await page.locator('input').inputValue(), 'typed');
@@ -80,6 +83,8 @@ for (const fixture of ['index.html?base', 'vue2.html?base']) {
 }
 
 async function checkAssets(t, fixture) {
+  // Long enough to hang the page if srcset parsing backtracks.
+  const longUrl = 'a'.repeat(200_000);
   const server = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${fixture.split('?')[0]}`,
     server: { port: 0 } });
   t.after(() => server.close());
@@ -100,6 +105,7 @@ async function checkAssets(t, fixture) {
       <a href="edit?id=1">Relative</a><a href="/root">Root</a><a href="#part">Part</a>
       <picture>
         <source srcset="a 1x,b 2x">
+        <source class="long" srcset="${longUrl} 100w 50h, b.png, c.png 2x">
         <img src="x.png" srcset="a.png 1x,b.png 2x" style="background: url(bg.png)">
       </picture>
       <form action="save"></form>
@@ -132,7 +138,9 @@ async function checkAssets(t, fixture) {
       (links) => links.map((link) => link.getAttribute('href'))), [`${origin}/files/edit?id=1`, '/root', '#part']);
     assert.equal(await attribute('img', 'src'), `${origin}/files/x.png`);
     assert.equal(await attribute('img', 'srcset'), `${origin}/files/a.png 1x,${origin}/files/b.png 2x`);
-    assert.equal(await attribute('source', 'srcset'), `${origin}/files/a 1x,${origin}/files/b 2x`);
+    assert.equal(await attribute('source:not(.long)', 'srcset'), `${origin}/files/a 1x,${origin}/files/b 2x`);
+    assert.ok(await attribute('source.long', 'srcset') ===
+      `${origin}/files/${longUrl} 100w 50h, ${origin}/files/b.png, ${origin}/files/c.png 2x`, 'long srcset');
     assert.match(await attribute('img', 'style'), /\/files\/bg\.png/);
     assert.equal(await attribute('form', 'action'), `${origin}/files/save`);
   };

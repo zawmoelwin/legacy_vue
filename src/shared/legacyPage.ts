@@ -95,7 +95,9 @@ function scrollToFragment(fragment: string) {
   } catch {
     // A literal percent sign is valid in an element ID.
   }
-  const target = document.getElementById(id) ?? document.getElementsByName(id)[0];
+  const find = (name: string) => document.getElementById(name) ?? document.getElementsByName(name)[0];
+  // Browsers try the fragment as written before decoding it.
+  const target = find(fragment) ?? find(id);
   if (target) target.scrollIntoView();
   else if (id.toLowerCase() === 'top') window.scrollTo(0, 0);
 }

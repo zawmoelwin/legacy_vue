@@ -57,10 +57,7 @@ export async function mountLegacyPage(
   page.prepend(...styleNodes.filter((style) => style !== undefined));
   host.replaceChildren(page);
 
-  for (const asset of scripts) {
-    signal.throwIfAborted();
-    await replayScript(asset, page, base, signal);
-  }
+  await replayScripts(scripts, page, base, signal);
 }
 
 function extractScripts(root: ParentNode, content: Node) {
@@ -70,7 +67,7 @@ function extractScripts(root: ParentNode, content: Node) {
     const executable = !type || type === 'module' ||
       /^(application|text)\/(x-)?(java|ecma)script$/.test(type) ||
       /^text\/(javascript1\.[0-5]|jscript|livescript)$/.test(type);
-    if (!executable && content.contains(script)) continue;
+    if (!executable && type !== 'importmap' && content.contains(script)) continue;
     const marker = document.createComment('legacy script');
     script.replaceWith(marker);
     scripts.push({ script, marker, executable, type });
@@ -223,6 +220,16 @@ function resolveCssUrls(css: string, url: URL) {
   return value.toString();
 }
 
+// Browsers run modules and deferred external scripts after the other scripts.
+async function replayScripts(scripts: ScriptAsset[], page: HTMLElement, base: URL, signal: AbortSignal) {
+  const isDeferred = ({ script, executable, type }: ScriptAsset) =>
+    executable && (type === 'module' || (script.defer && script.hasAttribute('src')));
+  for (const asset of [...scripts.filter((item) => !isDeferred(item)), ...scripts.filter(isDeferred)]) {
+    signal.throwIfAborted();
+    await replayScript(asset, page, base, signal);
+  }
+}
+
 async function replayScript(asset: ScriptAsset, page: HTMLElement, base: URL, signal: AbortSignal) {
   try {
     await runScript(asset, page, base, signal);
@@ -266,10 +273,7 @@ async function mountWrittenHtml(
   signal.throwIfAborted();
   resolveUrls(content, base);
   script.after(content);
-  for (const asset of scripts) {
-    signal.throwIfAborted();
-    await replayScript(asset, page, base, signal);
-  }
+  await replayScripts(scripts, page, base, signal);
 }
 
 async function runScript(

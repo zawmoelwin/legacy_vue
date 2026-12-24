@@ -82,6 +82,41 @@ for (const fixture of ['index.html?base', 'vue2.html?base']) {
   test(`Legacy assets degrade like a browser in ${fixture}`, { timeout: 30_000 }, (t) => checkAssets(t, fixture));
 }
 
+for (const fixture of ['index.html', 'vue2.html']) {
+  test(`Legacy scripts run in browser order in ${fixture}`, { timeout: 30_000 }, (t) => checkScriptOrder(t, fixture));
+}
+
+async function checkScriptOrder(t, fixture) {
+  const server = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${fixture}`,
+    server: { port: 0 } });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const messages = [];
+  page.on('console', (message) => messages.push(message.text()));
+  await page.route('**/files/*.js', (route) => {
+    const name = new URL(route.request().url()).pathname.match(/(\w+)\.js$/)[1];
+    return route.fulfill({ contentType: 'text/javascript', body: `events.push("${name}");` });
+  });
+  await page.route('**/legacy/**', (route) => route.fulfill({ contentType: 'text/html', body: `
+    <body><script type="module">events.push("module");</script>
+      <script defer src="/files/deferred.js"></script>
+      <script defer>events.push("inline");</script>
+      <script src="/files/classic.js"></script>
+      <script type="module">import "mapped";</script>
+      <script type="importmap">{"imports":{"mapped":"/files/mapped.js"}}</script>
+      <script>events.push("last");</script></body>` }));
+  await page.goto(new URL(`test/fixtures/${fixture}`, server.resolvedUrls.local[0]).href);
+  await page.waitForFunction(() => document.querySelector('[aria-busy="false"]'));
+
+  const events = await page.evaluate(() => window.events);
+  assert.deepEqual(events.slice(0, 5), ['inline', 'classic', 'last', 'module', 'deferred']);
+  // Browsers without support for late import maps read the map, then warn that they ignored it.
+  assert.ok(events[5] === 'mapped' || messages.some((text) => text.startsWith('An import map is added after')));
+}
+
 async function checkAssets(t, fixture) {
   // Long enough to hang the page if srcset parsing backtracks.
   const longUrl = 'a'.repeat(200_000);
@@ -246,7 +281,7 @@ async function checkBridge(t, fixture) {
 
   await page.goto(new URL(`test/fixtures/${fixture}`, origin).href);
   await page.waitForFunction(() => document.querySelector('[aria-busy="false"]'));
-  const pageEvents = ['head', 'external', 'module', true];
+  const pageEvents = ['head', 'external', true, 'module'];
   assert.deepEqual(await page.evaluate(() => window.events), pageEvents);
   const panel = page.locator('.panel');
   assert.equal(await panel.evaluate((node) => getComputedStyle(node).color), 'rgb(255, 0, 0)');

@@ -148,11 +148,26 @@ With Vue Router installed in the host app, the component sends a same-origin `PO
 
 The bridge inserts HTML as DOM. Vue directives and interpolations in the response stay inert. It loads inline styles and stylesheet links in source order, scopes selectors to the mounted page, and resolves CSS resources relative to the stylesheet. Inline any CSS `@import` directives on the server. Named CSS resources such as keyframes and font faces retain their original names.
 
-By default, the bridge sanitizes the mounted markup and skips script replay. Use `<Legacy execute-scripts />` only with trusted HTML and assets. This mode preserves legacy markup and replays scripts in the host page in document order. Calls to `window.location` use normal browser navigation. Output from `document.write()` during a classic script's initial run is placed after that script. Calls made later, such as from a timer or a module, still replace the whole document.
+By default, the bridge sanitizes the mounted markup and skips script replay. Use `<Legacy execute-scripts />` only with trusted HTML and assets. This mode preserves legacy markup and replays scripts in the host page in browser order: classic scripts first, then modules and external `defer` scripts, each in document order. Calls to `window.location` use normal browser navigation. Output from `document.write()` during a classic script's initial run is placed after that script. Calls made later, such as from a timer or a module, still replace the whole document.
 
 A stylesheet or script that fails to load is skipped and logged to the console. If a stylesheet has a syntax error, the bridge keeps the rules the browser can parse and logs a warning. CSS `@import` still fails the page. `<noscript>` content is removed. Relative URLs in the markup resolve against the legacy page's `<base>` or final response URL.
 
 External classic scripts are fetched before insertion so navigation can cancel pending code. Their URLs must be fetchable from the host page, and the host's Content Security Policy must allow the resulting inline script. Scripts that derive resources from `document.currentScript.src` need to be adapted. Inline modules use blob URLs so the bridge can await them. They require a compatible Content Security Policy and absolute or import-mapped specifiers. Once a module is handed to the browser, it may finish running after navigation.
+
+### Import maps
+
+Legacy modules that import short names such as `@wordpress/interactivity` need an import map. Your Vue app is already a loaded module when a legacy page arrives, and some browsers ignore import maps added after that point. The console then shows `Failed to resolve module specifier`.
+
+Put the map in the host app's `index.html`, before the first module script or `modulepreload` link. All legacy pages share this map, so each name must refer to the same file everywhere.
+
+```html
+<script type="importmap">
+  { "imports": { "@wordpress/interactivity": "/legacy/interactivity.js" } }
+</script>
+<script type="module" src="/src/main.ts"></script>
+```
+
+The bridge also adds maps from the legacy page for browsers that accept them late. Use absolute or root-relative URLs in those maps.
 
 ## Links in legacy HTML
 

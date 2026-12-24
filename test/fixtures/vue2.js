@@ -10,8 +10,9 @@ const routeComponent = {
   },
 };
 const router = new VueRouter({
-  mode: 'abstract',
-  routes: [{ path: '/legacy/:name', component: routeComponent }],
+  mode: { '?hash': 'hash', '?base': 'history' }[location.search] ?? 'abstract',
+  base: location.search === '?base' ? '/admin/' : '/',
+  routes: ['/', '/legacy/:name'].map((path) => ({ path, component: routeComponent })),
 });
 window.changePage = (path) => router.push(path);
 window.disableScripts = () => { flags.runScripts = false; };

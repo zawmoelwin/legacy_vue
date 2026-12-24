@@ -17,7 +17,7 @@ export function createLegacyPage(host: HTMLElement, state: PageState) {
     host.replaceChildren();
   }
 
-  async function load(path: string, query: RouteQuery, executeScripts = false) {
+  async function load(base: string, path: string, query: RouteQuery, executeScripts = false) {
     clear();
     activeLoad = new AbortController();
     const { signal } = activeLoad;
@@ -32,7 +32,7 @@ export function createLegacyPage(host: HTMLElement, state: PageState) {
     state.loading = true;
     state.error = '';
     try {
-      const url = new URL(path, window.location.href);
+      const url = new URL(serverPrefix(base) + path, window.location.href);
       if (url.origin !== window.location.origin) {
         throw new Error('Legacy pages must be requested from the current origin');
       }
@@ -66,12 +66,31 @@ export function interceptLegacyLink(event: MouseEvent, base: string, navigate: (
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.shiftKey ||
       event.metaKey || event.altKey) return;
 
-  const href = anchor.getAttribute('href');
-  if (!href?.startsWith('/') || href.startsWith('//')) return;
+  const href = anchor.getAttribute('href') ?? '';
+  // In hash history, a native fragment jump would replace the current route.
+  if (base.includes('#') && href.startsWith('#') && !href.startsWith('#/')) {
+    event.preventDefault();
+    scrollToFragment(href.slice(1));
+    return;
+  }
+  if (!href.startsWith('/') || href.startsWith('//')) return;
 
-  // Hash history includes the hash delimiter in its base, but server links omit it.
-  const prefix = base === '/' ? '' : base.replace(/\/?#.*$/, '');
-  if (prefix && href !== prefix && !href.startsWith(prefix + '/')) return;
+  const prefix = serverPrefix(base);
+  const path = href.slice(prefix.length);
+  if (!href.startsWith(prefix) || !/^(?:[/?#]|$)/.test(path)) return;
   event.preventDefault();
-  navigate(href.slice(prefix.length) || '/');
+  navigate(path.startsWith('/') ? path : `/${path}`);
+}
+
+// Hash history bases can include the page's query, HTML file name, and hash delimiter. Server URLs omit them.
+function serverPrefix(base: string) {
+  return base.replace(/[?#].*$/, '').replace(/\/[^/]*\.html?$/i, '').replace(/\/$/, '');
+}
+
+function scrollToFragment(fragment: string) {
+  if (!fragment) return window.scrollTo(0, 0);
+  const id = decodeURIComponent(fragment);
+  const target = document.getElementById(id) ?? document.getElementsByName(id)[0];
+  if (target) target.scrollIntoView();
+  else if (id.toLowerCase() === 'top') window.scrollTo(0, 0);
 }

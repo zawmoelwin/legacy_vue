@@ -118,6 +118,23 @@ Top-level `let` and `const` bindings live outside `window`, and a classic script
 
 Verify the fix by opening the route, interacting with the plugin, leaving, returning, and repeating the action. This catches missing initialization and duplicate handlers.
 
+## Check each legacy page before release
+
+> [!WARNING]
+> A legacy page can appear to load while some of its assets are broken. The bridge skips failed assets and reports them only in the browser console.
+
+1. Open the original page without the bridge and fix its JavaScript errors, missing files, and invalid CSS there first.
+2. Open the same page through the bridge with the browser console open, and test its main workflows.
+3. Look for these messages and fix their cause in the legacy page:
+
+| Console message | Meaning |
+| --- | --- |
+| `Skipped a legacy stylesheet.` | The file did not load or could not be processed, so its styles are missing. |
+| `Recovered the valid rules from a legacy stylesheet with invalid CSS.` | The invalid rules were dropped. The logged error gives the first line and column to check. |
+| `Skipped a legacy script.` | The script did not load. Later scripts still run, so a missing jQuery also causes errors in the scripts that need it. |
+
+Browsers ignore CSS syntax errors without reporting them as page errors, so an invalid stylesheet may only become visible in step 2.
+
 ## Replace a route with a Vue page
 
 1. Start with a working legacy route and record its main workflows, including query parameters, form submissions, and redirects.
@@ -131,7 +148,9 @@ With Vue Router installed in the host app, the component sends a same-origin `PO
 
 The bridge inserts HTML as DOM. Vue directives and interpolations in the response stay inert. It loads inline styles and stylesheet links in source order, scopes selectors to the mounted page, and resolves CSS resources relative to the stylesheet. Inline any CSS `@import` directives on the server. Named CSS resources such as keyframes and font faces retain their original names.
 
-By default, the bridge sanitizes the mounted markup and skips script replay. Use `<Legacy execute-scripts />` only with trusted HTML and assets. This mode preserves legacy markup and replays scripts in the host page in document order. Calls to `window.location` use normal browser navigation.
+By default, the bridge sanitizes the mounted markup and skips script replay. Use `<Legacy execute-scripts />` only with trusted HTML and assets. This mode preserves legacy markup and replays scripts in the host page in document order. Calls to `window.location` use normal browser navigation. Output from `document.write()` during a classic script's initial run is placed after that script. Calls made later, such as from a timer or a module, still replace the whole document.
+
+A stylesheet or script that fails to load is skipped and logged to the console. If a stylesheet has a syntax error, the bridge keeps the rules the browser can parse and logs a warning. CSS `@import` still fails the page. `<noscript>` content is removed. Relative URLs in the markup resolve against the legacy page's `<base>` or final response URL.
 
 External classic scripts are fetched before insertion so navigation can cancel pending code. Their URLs must be fetchable from the host page, and the host's Content Security Policy must allow the resulting inline script. Scripts that derive resources from `document.currentScript.src` need to be adapted. Inline modules use blob URLs so the bridge can await them. They require a compatible Content Security Policy and absolute or import-mapped specifiers. Once a module is handed to the browser, it may finish running after navigation.
 
@@ -148,7 +167,9 @@ For an app at `https://abc.xxx` with Vue Router based at `/`, an ordinary click 
 | `abc.xxx/orders` | The browser treats this as a relative path. |
 | `https://other.xxx/orders` | The browser navigates to the external site. |
 
-If your router base is `/admin/`, use `/admin/orders`. The bridge removes the base and passes `/orders` to Vue Router. Links outside the base, links with `target` or `download`, and modified clicks keep their normal browser behavior.
+If your router base is `/admin/`, use `/admin/orders`. The bridge removes the base and passes `/orders` to Vue Router. Links outside the base, links with `target` or `download`, and modified clicks keep their normal browser behavior. The bridge adds the base back when it requests a page, so the `/orders` route sends its `POST` to `/admin/orders`.
+
+In-page links such as `<a href="#recent">` scroll without reloading the legacy content. In hash history they leave the route and URL unchanged. For links that include a path and a hash, scrolling depends on your router's `scrollBehavior`.
 
 ## Known issue with plugin initialization on revisit
 

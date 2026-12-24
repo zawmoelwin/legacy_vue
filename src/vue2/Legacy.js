@@ -2,6 +2,11 @@ import { createLegacyPage, interceptLegacyLink } from '../shared/legacyPage';
 
 const pages = new WeakMap();
 
+// Vue Router 4 marks hash history with '#' in its base, but Vue Router 3 does not.
+function routerBase({ history, mode }) {
+  return mode === 'hash' ? `${history.base}#` : history.base;
+}
+
 export default {
   name: 'Legacy',
   props: {
@@ -12,7 +17,8 @@ export default {
   },
   computed: {
     legacyPage() {
-      return [this.$route.fullPath, this.executeScripts];
+      // A string, because Vue 2 watchers always fire for a new array.
+      return `${this.executeScripts} ${this.$route.fullPath.split('#', 1)[0]}`;
     },
   },
   watch: {
@@ -29,11 +35,11 @@ export default {
   methods: {
     loadLegacyPage() {
       const { path, query } = this.$route;
-      return pages.get(this)?.load(path, query, this.executeScripts);
+      return pages.get(this)?.load(routerBase(this.$router), path, query, this.executeScripts);
     },
     navigate(event) {
       const router = this.$router;
-      interceptLegacyLink(event, router.history.base, (path) => {
+      interceptLegacyLink(event, routerBase(router), (path) => {
         if (router.resolve(path).route.fullPath !== this.$route.fullPath) router.push(path);
       });
     },

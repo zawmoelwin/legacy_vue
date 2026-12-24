@@ -23,9 +23,9 @@ onMounted(() => {
   if (!container.value) return;
   const page = createLegacyPage(container.value, state);
   const stopLoading = watch(
-    [() => route.fullPath, () => props.executeScripts],
+    [() => route.fullPath.split('#', 1)[0], () => props.executeScripts],
     ([, executeScripts]) => {
-      void page.load(route.path, route.query, executeScripts);
+      void page.load(router.options.history.base, route.path, route.query, executeScripts);
     },
     { immediate: true },
   );

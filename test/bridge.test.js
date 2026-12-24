@@ -10,6 +10,129 @@ test('Vue 3 keeps legacy navigation in hash history', { timeout: 30_000 },
 test('Vue 2 mounts, scopes, and cancels legacy assets', { timeout: 30_000 },
   (t) => checkBridge(t, 'vue2.html'));
 
+for (const [fixture, prefix] of [
+  ['index.html?base', '/admin'], ['vue2.html?base', '/admin'],
+  ['index.html?hash', ''], ['vue2.html?hash', ''],
+  ['index.html?hashfile', '/test/fixtures'],
+]) {
+  test(`Legacy links work in ${fixture}`, { timeout: 30_000 }, (t) => checkLinks(t, fixture, prefix));
+}
+
+async function checkLinks(t, fixture, prefix) {
+  const server = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${fixture.split('?')[0]}`,
+    server: { port: 0 } });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const posts = [];
+  await page.route('**/*', (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.continue();
+    posts.push(new URL(request.url()).pathname);
+    return route.fulfill({ contentType: 'text/html', body: `<section class="content">
+      <input><a href="#far">Fragment</a><a href="#">Bare</a>
+      <a href="${prefix}/legacy/second">Second</a><a href="${prefix}/?tab=1">Home</a>
+      <a href="${prefix}?tab=2">Base query</a><a target="_blank" href="/other">New tab</a>
+      <div style="height: 5000px"></div><p id="far">Far</p></section>` });
+  });
+  const settle = () => page.waitForFunction(() => document.querySelector('[aria-busy="false"] input'));
+  const click = (name) => page.getByRole('link', { name, exact: true }).click();
+
+  await page.goto(new URL(`test/fixtures/${fixture}`, server.resolvedUrls.local[0]).href);
+  await settle();
+  await page.evaluate(() => { window.sameDocument = true; });
+  assert.deepEqual(posts, [`${prefix}/legacy/first`]);
+
+  await page.locator('input').fill('typed');
+  await click('Fragment');
+  await page.waitForFunction(() => window.scrollY > 0);
+  await click('Bare');
+  await page.waitForFunction(() => window.scrollY === 0);
+  await page.waitForTimeout(100);
+  assert.equal(await page.locator('input').inputValue(), 'typed');
+  assert.equal(posts.length, 1);
+
+  await click('Second');
+  await page.waitForFunction(() => document.querySelector('input')?.value === '');
+  await settle();
+  assert.deepEqual(posts.slice(1), [`${prefix}/legacy/second`]);
+
+  // A bare empty prefix would make this link document-relative.
+  await click(prefix ? 'Base query' : 'Home');
+  await page.waitForFunction(() => /tab=[12]/.test(location.href));
+  await settle();
+  assert.equal(posts.at(-1), `${prefix}/`);
+  assert.equal(await page.evaluate(() => window.sameDocument), true);
+
+  await page.evaluate(() => window.disableScripts());
+  await page.waitForFunction(() => document.querySelector('[aria-busy="false"] a[target="_blank"]'));
+}
+
+for (const fixture of ['index.html?base', 'vue2.html?base']) {
+  test(`Legacy assets degrade like a browser in ${fixture}`, { timeout: 30_000 }, (t) => checkAssets(t, fixture));
+}
+
+async function checkAssets(t, fixture) {
+  const server = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${fixture.split('?')[0]}`,
+    server: { port: 0 } });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('**/files/**', (route) => route.request().url().endsWith('written.js')
+    ? route.fulfill({ contentType: 'text/javascript', body: 'events.push("written script");' })
+    : route.fulfill({ status: 404 }));
+  await page.route('**/legacy/**', (route) => route.fulfill({ contentType: 'text/html', body: `
+    <html><head><base href="/files/"><link rel="stylesheet" href="gone.css">
+      <style>.text { letter-spacing: 3px } } .lost { color: blue }
+        .broken { background-image: url(recovered.png)</style>
+      <style>.skin { color: rgb(0, 128, 0) } body { color: rgb(255, 0, 0) }</style>
+      <noscript><style>.text { display: none }</style></noscript>
+    </head><body class="skin"><p class="text">Content</p>
+      <a href="edit?id=1">Relative</a><a href="/root">Root</a><a href="#part">Part</a>
+      <img src="x.png" srcset="a.png 1x,b.png 2x" style="background: url(bg.png)">
+      <form action="save"></form>
+      <script src="gone.js"></script>
+      <div id="write-here"><script>
+        document.write('<b class="w">writ', 'ten</b><style>.w { color: rgb(0, 0, 255) }</style>');
+        document.writeln('<script src="written.js"><\\/script>');
+      </script></div>
+      <script>events.push("last");</script></body></html>` }));
+  await page.goto(new URL(`test/fixtures/${fixture}`, server.resolvedUrls.local[0]).href);
+  await page.waitForFunction(() => document.querySelector('[aria-busy="false"]'));
+
+  assert.equal(await page.getByRole('alert').count(), 0);
+  assert.deepEqual(await page.evaluate(() => window.events), ['written script', 'last']);
+  assert.equal(await page.locator('.legacy-content #write-here .w').textContent(), 'written');
+  assert.equal(await page.evaluate(() => /native code/.test(document.write.toString())), true);
+  const color = (selector) => page.locator(selector).evaluate((node) => getComputedStyle(node).color);
+  assert.equal(await color('.w'), 'rgb(0, 0, 255)');
+  assert.equal(await color('.text'), 'rgb(0, 128, 0)');
+  assert.equal(await page.locator('.text').isVisible(), true);
+  const styles = (await page.locator('.legacy-content style').allTextContents()).join();
+  assert.equal(styles.match(/data-legacy-scope/g).length, 5);
+  assert.match(styles, /\/files\/recovered\.png/);
+  assert.equal(await page.locator('.text').evaluate((node) => getComputedStyle(node).letterSpacing), '3px');
+
+  const { origin } = new URL(page.url());
+  const attribute = (selector, name) => page.locator(selector).getAttribute(name);
+  const checkUrls = async () => {
+    assert.deepEqual(await page.locator('.legacy-content a').evaluateAll(
+      (links) => links.map((link) => link.getAttribute('href'))), [`${origin}/files/edit?id=1`, '/root', '#part']);
+    assert.equal(await attribute('img', 'src'), `${origin}/files/x.png`);
+    assert.equal(await attribute('img', 'srcset'), `${origin}/files/a.png 1x,${origin}/files/b.png 2x`);
+    assert.match(await attribute('img', 'style'), /\/files\/bg\.png/);
+    assert.equal(await attribute('form', 'action'), `${origin}/files/save`);
+  };
+  await checkUrls();
+  await page.evaluate(() => window.disableScripts());
+  await page.waitForFunction(() => document.querySelector('[aria-busy="false"] #write-here') && !document.querySelector('.w'));
+  await checkUrls();
+}
+
 async function checkBridge(t, fixture) {
   const server = await createServer({ configFile: false, cacheDir: `node_modules/.vite-${fixture.split('?')[0]}`,
     server: { port: 0 } });

@@ -6,13 +6,13 @@ Released under the [MIT License](LICENSE).
 
 ## When to use it
 
-The bridge works best when you control the legacy HTML, CSS, JavaScript, and backend responses. Typical uses include PHP or Laravel admin panels, warehouse and order management systems, and reports built with jQuery plugins.
+The bridge runs in Vue. You don't need a separate backend or a new API. Reuse your existing HTML routes and make compatibility fixes in the original HTML, CSS, and JavaScript as needed.
 
-Start with a page you can check easily, such as a report with filters. Then try a page that exercises the harder parts of your application, such as an order form with a date picker, validation, and a save action.
+Start with a page you can check easily, such as a report with filters. Then try a page that exercises the harder parts of your application, such as a date picker, validation, and a save action.
 
 ### What to expect in the first week
 
-For a compatible backend, a useful one-week goal is to get the Vue shell running and verify a representative set of existing routes inside it. The pages still use their original templates and scripts. Budget separately for rewriting them as Vue components.
+A useful first-week goal is to get the Vue shell running and verify a representative set of existing routes inside it. The pages still use their original templates and scripts. Budget separately for rewriting them as Vue components.
 
 Expect some hands-on fixes. Track which routes work unchanged, which need patches, and which still need to open as standalone pages. Use the results from your first few routes to estimate the rest of the migration.
 
@@ -31,14 +31,28 @@ Vue application
 
 The Vue 2 and Vue 3 components share two modules. [legacyPage.ts](src/shared/legacyPage.ts) requests the route, cancels pending loads on navigation, and handles eligible links. [legacyAssets.ts](src/shared/legacyAssets.ts) extracts the content, scopes CSS selectors, resolves asset URLs, and optionally replays scripts.
 
-Check two assumptions before adopting the bridge.
+### Where to put the routes
 
-- **Backend compatibility.** The bridge sends a same-origin `POST` with query fields and `is_ajax=true`. Make sure the endpoint returns HTML and that loading a page this way cannot submit a form or change data. See [server and asset behavior](#server-and-asset-behavior).
+For example, suppose the existing report lives at `/admin/reports`.
+
+1. In Vue Router, register the [legacy component](#use-one-loader-and-add-wrappers-where-needed) at `/admin/reports` if your router base is `/`. With a base of `/admin/`, register `/reports` instead. The bridge adds the base when requesting the page.
+2. Check the browser's Network panel. The `POST /admin/reports` response should contain the report HTML. If it returns the Vue shell, route that POST to the legacy page before the SPA fallback.
+
+If the request already returns the report, no routing changes outside Vue are needed. See [how the bridge loads pages](#server-and-asset-behavior) for the exact request format.
+
+### Compatibility
+
 - **Shared browser context.** Script replay is off by default. Enable it only for trusted pages. Legacy scripts share the Vue app's document and globals. Pages that need their own document or cannot clean up global state may be easier to keep standalone.
 
 ## Install
 
-Run `npm ci` and `npm pack` in this repository to build the npm tarball. In your host application, install it with `npm install /path/to/vue-legacy-bridge-0.1.0.tgz`.
+In your Vue application, install the package from npm.
+
+```sh
+npm install vue-legacy-bridge
+```
+
+Choose the component import that matches your application's Vue and Vue Router versions.
 
 | Host application | Component import |
 | --- | --- |
@@ -196,7 +210,7 @@ Browsers ignore CSS syntax errors without reporting them as page errors, so an i
 
 ## Server and asset behavior
 
-With Vue Router installed in the host app, the component sends a same-origin `POST` to the route with its query fields, `is_ajax=true`, and `X-Requested-With: XMLHttpRequest`. The server can return a fragment or a full HTML document. The bridge mounts `section.content` when present and falls back to the document body.
+The component sends a same-origin `POST` to the existing route with its query fields, `is_ajax=true`, and `X-Requested-With: XMLHttpRequest`. Check that this request returns HTML without saving or changing data. A route that only accepts `GET` needs an adjustment to handle the bridge's request. The response can be a fragment or a full HTML document. The bridge mounts `section.content` when present and falls back to the document body.
 
 The bridge inserts HTML as DOM. Vue directives and interpolations in the response stay inert. It loads inline styles and stylesheet links in source order, scopes selectors to the mounted page, and resolves CSS resources relative to the stylesheet. Inline any CSS `@import` directives on the server. Named CSS resources such as keyframes and font faces retain their original names.
 

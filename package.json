@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zawmoelwin/legacy_vue.git"
+  },
   "description": "Mount server-rendered pages during an incremental Vue migration",
   "exports": {
     "./vue2": {

@@ -1,8 +1,40 @@
 # Vue Legacy Bridge
 
-Vue Legacy Bridge mounts server-rendered pages in a Vue Router route during an incremental migration.
+Move an existing server-rendered application into Vue one route at a time. Vue Router can serve a new Vue dashboard alongside your existing reports and order forms. Keep each legacy page running until its Vue replacement is ready, then remove the bridge when the last route moves over.
 
 Released under the [MIT License](LICENSE).
+
+## When to use it
+
+The bridge works best when you control the legacy HTML, CSS, JavaScript, and backend responses. Typical uses include PHP or Laravel admin panels, warehouse and order management systems, and reports built with jQuery plugins.
+
+Start with a page you can check easily, such as a report with filters. Then try a page that exercises the harder parts of your application, such as an order form with a date picker, validation, and a save action.
+
+### What to expect in the first week
+
+For a compatible backend, a useful one-week goal is to get the Vue shell running and verify a representative set of existing routes inside it. The pages still use their original templates and scripts. Budget separately for rewriting them as Vue components.
+
+Expect some hands-on fixes. Track which routes work unchanged, which need patches, and which still need to open as standalone pages. Use the results from your first few routes to estimate the rest of the migration.
+
+## How it works
+
+Like [Turbolinks](https://github.com/turbolinks/turbolinks), the bridge loads server-rendered HTML without a full browser refresh. Turbolinks replaces the document body and merges the head. Here, Vue owns the application shell and Vue Router selects what to render inside it.
+
+```text
+Vue application
+├── Shared navigation and layout
+└── RouterView
+    ├── /dashboard                 → Native Vue component
+    ├── /admin/reports             → Legacy
+    └── /admin/order/manage_order  → Route wrapper → Legacy
+```
+
+The Vue 2 and Vue 3 components share two modules. [legacyPage.ts](src/shared/legacyPage.ts) requests the route, cancels pending loads on navigation, and handles eligible links. [legacyAssets.ts](src/shared/legacyAssets.ts) extracts the content, scopes CSS selectors, resolves asset URLs, and optionally replays scripts.
+
+Check two assumptions before adopting the bridge.
+
+- **Backend compatibility.** The bridge sends a same-origin `POST` with query fields and `is_ajax=true`. Make sure the endpoint returns HTML and that loading a page this way cannot submit a form or change data. See [server and asset behavior](#server-and-asset-behavior).
+- **Shared browser context.** Script replay is off by default. Enable it only for trusted pages. Legacy scripts share the Vue app's document and globals. Pages that need their own document or cannot clean up global state may be easier to keep standalone.
 
 ## Install
 
@@ -91,6 +123,26 @@ export default { components: { Legacy } };
 ```
 
 Fix behavior shared across routes in the loader. For example, a stylesheet-order bug belongs in the shared asset loader, while a date picker used by a single route belongs to that route. If you later automate wrapper creation, use the generator to write the import and template and leave each route's custom code in its own file.
+
+## Patching legacy pages
+
+When you own the source, a small change to the original template or script can fix a page for every visit. Keep page-specific work in that source or its route wrapper.
+
+| Symptom | What to check or change |
+| --- | --- |
+| A stylesheet fails with an `@import` error | Bundle the imported CSS into the stylesheet before serving it. |
+| A widget runs before its dependency loads | Check the script order and `defer` attributes. Put initialization after the dependency is ready. |
+| A link reloads the entire app | Use a [root-relative link](#links-in-legacy-html) that includes the router base. |
+| A plugin stops working or fires twice on return | Initialize it once per fragment and remove its listeners and instance before leaving. |
+| A script writes markup after page load | Replace delayed `document.write()` calls with DOM updates inside the page container. |
+
+### Using a coding agent
+
+An LLM can help trace browser errors to the original source and apply repetitive fixes. Give it one failing workflow, the relevant source files, and steps to reproduce the problem. For example, try this prompt for an order page.
+
+> Compare the original order page with the bridged route in Playwright using test data. Open the date picker, select a date, navigate away, return, and repeat. Record console errors and failed asset requests. Find why the second visit behaves differently. Make the smallest fix in the page script or route wrapper, add a regression test, and rerun it against both versions.
+
+Review the patch and verify the business result. For a save action, check that exactly one request was sent and that the saved value survives a reload. Record recurring fixes and test commands in your application's `AGENTS.md` so the next route can reuse them.
 
 ## Mount and destroy route-specific plugins
 
